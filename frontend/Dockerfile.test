@@ -1,0 +1,36 @@
+FROM node:18-alpine AS builder
+
+WORKDIR /app
+
+# 🔴 INSTALL DEPENDENCIES
+RUN apk add --no-cache python3 make g++
+RUN npm install -g @coral-xyz/anchor-cli
+
+# 📁 COPY SOURCE CODE
+COPY . .
+
+# 🔧 BUILD SMART CONTRACT
+RUN anchor build
+
+# 🟢 INSTALL FRONTEND DEPS  
+WORKDIR /app/frontend
+RUN npm install
+RUN npm run build
+
+# 🏁 FINAL IMAGE
+FROM node:18-alpine
+WORKDIR /app
+
+# 📋 COPY BUILT FILES
+COPY --from=builder /app/target/deploy/pawn_shop.so ./
+COPY --from=builder /app/frontend/.next ./frontend/.next
+COPY --from=builder /app/frontend/public ./frontend/public
+COPY --from=builder /app/frontend/node_modules ./frontend/node_modules
+COPY --from=builder /app/frontend/package.json ./frontend/package.json
+
+# 🚀 START COMMAND
+EXPOSE 3000
+EXPOSE 8899
+
+WORKDIR /app/frontend
+CMD ["npm", "start"]

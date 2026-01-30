@@ -1,0 +1,66 @@
+version: "3.8"
+
+services:
+  # 🔴 SOLANA TEST VALIDATOR
+  solana-validator:
+    image: solanalabs/solana:v1.18.4
+    command: >
+      solana-test-validator
+      --bpf-program target/deploy/pawn_shop.so
+      --reset
+      --rpc-port 8899
+      --tpu-port 9000
+      --gossip-port 8001
+      --faucet-port 9900
+      --entrypoint 0.0.0.0
+      --limit 200000000
+      --dynamic-port-range 8000-8020
+      --enable-rpc-transaction-history
+      --rpc-faucet-address GnwZ5nWDyxnDVqWSpnKg6NdPQgpsRX22okoM5EahC2wM
+    ports:
+      - "8899:8899"
+      - "9000:9000"
+      - "8001:8001"
+      - "9900:9900"
+    volumes:
+      - ./validator-ledger:/ledger
+      - ./programs:/programs
+    working_dir: /
+    networks:
+      - pawn-shop-network
+
+  # 🟢 FRONTEND NEXT.JS
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: ./frontend/Dockerfile
+    image: pawn-shop-frontend:latest
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV: development
+      - NEXT_PUBLIC_SOLANA_NETWORK: devnet
+      - NEXT_PUBLIC_RPC_URL: http://solana-validator:8899
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks:
+      - pawn-shop-network
+    depends_on:
+      - solana-validator
+    command: npm run dev
+
+  # 🟡 USDC FAUCET (สำหรับจ่าย USDC ทดสอบ)
+  usdc-faucet:
+    image: ghcr.io/solana-labs/solana:latest
+    command: >
+      solana config set --url http://solana-validator:8899 &&
+      solana airdrop 100 GnwZ5nWDyxnDVqWSpnKg6NdPQgpsRX22okoM5EahC2wM
+    networks:
+      - pawn-shop-network
+    depends_on:
+      - solana-validator
+
+networks:
+  pawn-shop-network:
+    driver: bridge

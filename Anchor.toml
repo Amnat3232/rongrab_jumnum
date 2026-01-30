@@ -1,0 +1,21 @@
+[toolchain]
+
+[features]
+seeds = false
+skip-lint = false
+
+[programs.devnet]
+pawn_shop = "HrpH4WHWaVjvGdR9fg3YhCnTTHWzJWKzvWLCUzrN3jci"
+
+[registry]
+url = "https://api.apr.dev"
+
+[provider]
+cluster = "Devnet"  # <--- กลับเป็น Devnet เพื่อ audit
+wallet = "/home/mkx-t/.config/solana/id.json"
+
+[test]
+startup_wait = 10000
+
+[scripts]
+test = "yarn run ts-mocha -p ./tsconfig.json -t 1000000 tests/**/*.ts"

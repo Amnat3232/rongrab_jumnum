@@ -1,0 +1,27 @@
+[package]
+name = "pawn-shop"
+version = "0.1.0"
+description = "Created with Anchor"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "pawn_shop"
+
+[features]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+cpi = ["no-entrypoint"]
+default = []
+
+[dependencies]
+anchor-lang = "0.29.0"
+anchor-spl = "0.29.0"
+pyth-sdk-solana = "0.10.1"
+getrandom = { version = "0.2.17", features = ["custom"] }
+
+# Override dependencies to use workspace versions
+blake3 = { workspace = true }
+jobserver = { workspace = true }
+constant_time_eq = { workspace = true }

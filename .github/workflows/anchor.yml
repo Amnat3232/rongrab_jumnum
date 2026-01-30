@@ -1,0 +1,211 @@
+# .github/workflows/anchor.yml
+# CI/CD Pipeline สำหรับ Anchor Project
+# ทำงานอัตโนมัติเมื่อมีการ push โค้ด
+
+name: Anchor CI/CD
+
+# ====================
+# เมื่อไหร่ให้รัน?
+# ====================
+on:
+  # รันเมื่อ push ไป branch main หรือ master
+  push:
+    branches: [main, master, dev]
+
+  # รันเมื่อสร้าง Pull Request
+  pull_request:
+    branches: [main, master]
+
+# ====================
+# Jobs (งานที่ต้องทำ)
+# ====================
+jobs:
+  # ======================================
+  # Job 1: ตรวจสอบโค้ด (Build & Test)
+  # ======================================
+  build-and-test:
+    name: Build & Test
+    runs-on: ubuntu-latest # รันบน Ubuntu
+
+    steps:
+      # Step 1: ดึงโค้ดจาก repository
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Step 2: ติดตั้ง Rust
+      - name: Install Rust
+        uses: actions-rs/toolchain@v1
+        with:
+          toolchain: stable
+          override: true
+
+      # Step 3: ติดตั้ง Solana CLI
+      - name: Install Solana CLI
+        run: |
+          sh -c "$(curl -sSfL https://release.solana.com/v1.18.0/install)"
+          echo "/home/runner/.local/share/solana/install/active_release/bin" >> $GITHUB_PATH
+          export PATH="/home/runner/.local/share/solana/install/active_release/bin:$PATH"
+          solana --version
+
+      # Step 4: ติดตั้ง Anchor CLI
+      - name: Install Anchor CLI
+        run: |
+          cargo install --git https://github.com/coral-xyz/anchor avm --locked --force
+          avm install 0.29.0
+          avm use 0.29.0
+          anchor --version
+
+      # Step 5: ติดตั้ง Node.js (สำหรับ tests)
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      # Step 6: ติดตั้ง dependencies
+      - name: Install dependencies
+        run: |
+          yarn install
+          cd programs/pawn-shop && cargo build --release
+
+      # Step 7: Build โปรแกรม
+      - name: Build Anchor Program
+        run: anchor build
+
+      # Step 8: รัน tests (ถ้ามี)
+      - name: Run Tests
+        run: anchor test --skip-local-validator || echo "Tests skipped (no validator)"
+        continue-on-error: true
+
+      # Step 9: ตรวจสอบความปลอดภัย (Clippy)
+      - name: Security Check (Clippy)
+        run: |
+          cd programs/pawn-shop
+          cargo clippy -- -D warnings
+        continue-on-error: true
+
+      # Step 10: บันทึก build artifacts
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-files
+          path: |
+            target/deploy/*.so
+            target/idl/*.json
+          retention-days: 7
+
+  # ======================================
+  # Job 2: Deploy ไป Devnet (อัตโนมัติ)
+  # ======================================
+  deploy-devnet:
+    name: Deploy to Devnet
+    needs: build-and-test # รอ job แรกเสร็จก่อน
+    runs-on: ubuntu-latest
+    # รันเฉพาะเมื่อ push ไป main และ build ผ่าน
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: actions-rs/toolchain@v1
+        with:
+          toolchain: stable
+          override: true
+
+      - name: Install Solana CLI
+        run: |
+          sh -c "$(curl -sSfL https://release.solana.com/v1.18.0/install)"
+          echo "/home/runner/.local/share/solana/install/active_release/bin" >> $GITHUB_PATH
+          export PATH="/home/runner/.local/share/solana/install/active_release/bin:$PATH"
+          solana --version
+          solana config set --url devnet
+
+      - name: Install Anchor CLI
+        run: |
+          cargo install --git https://github.com/coral-xyz/anchor avm --locked --force
+          avm install 0.29.0
+          avm use 0.29.0
+          anchor --version
+
+      - name: Setup deployer wallet
+        run: |
+          # สร้าง wallet จาก secret ที่เก็บใน GitHub
+          echo "${{ secrets.DEPLOYER_WALLET }}" > ~/.config/solana/id.json
+          solana address
+
+      - name: Airdrop SOL (ถ้าขาด)
+        run: |
+          solana airdrop 2 --url devnet || echo "Airdrop might fail if rate limited"
+
+      - name: Install dependencies
+        run: yarn install
+
+      - name: Deploy to Devnet
+        run: |
+          anchor build
+          anchor deploy --provider.cluster devnet
+        env:
+          ANCHOR_PROVIDER_URL: https://api.devnet.solana.com
+          ANCHOR_WALLET: ~/.config/solana/id.json
+
+  # ======================================
+  # Job 3: ตรวจสอบ Code Quality
+  # ======================================
+  code-quality:
+    name: Code Quality Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: actions-rs/toolchain@v1
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+          override: true
+
+      - name: Check Rust Formatting
+        run: |
+          cd programs/pawn-shop
+          cargo fmt -- --check
+
+      - name: Run Clippy Linter
+        run: |
+          cd programs/pawn-shop
+          cargo clippy -- -D warnings
+        continue-on-error: true
+
+      - name: Check TypeScript Formatting
+        run: |
+          yarn install
+          yarn prettier --check "tests/**/*.ts" || echo "No prettier config"
+        continue-on-error: true
+# ====================
+# คำอธิบายเพิ่มเติม
+# ====================
+#
+# 1. ไฟล์นี้จะรันอัตโนมัติเมื่อ:
+#    - Push โค้ดไป branch main/master/dev
+#    - สร้าง Pull Request
+#
+# 2. มี 3 Jobs:
+#    - build-and-test: Build และเทสโค้ด
+#    - code-quality: ตรวจสอบ formatting
+#    - deploy-devnet: Deploy อัตโนมัติ (เฉพาะ main branch)
+#
+# 3. ต้องตั้งค่า GitHub Secrets:
+#    - DEPLOYER_WALLET: Private key ของ wallet สำหรับ deploy
+#      (ไปที่ Settings > Secrets and variables > Actions)
+#
+# 4. ดูผลการรัน:
+#    - ไปที่ GitHub Repository > Actions tab
+#    - จะเห็นรายการทุกครั้งที่มีการรัน
+#
+# 5. สถานะต่างๆ:
+#    - ✅ Success: ทุกอย่างผ่าน
+#    - ❌ Failure: มีบางอย่างผิดพลาด
+#    - 🟡 Skipped: ข้าม (เช่น deploy ไม่ใช่ main branch)

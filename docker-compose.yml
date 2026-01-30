@@ -1,0 +1,11 @@
+version: "3.8"
+
+services:
+  solana-test-validator:
+    image: solanalabs/solana:v1.18.4
+    command: solana-test-validator --rpc-port 8899
+    ports:
+      - "8899:8899"
+    volumes:
+      - ./:/app
+    working_dir: /app
